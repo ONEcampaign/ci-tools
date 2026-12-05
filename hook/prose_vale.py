@@ -315,10 +315,10 @@ def run(args: argparse.Namespace) -> int:
     vale = vale_binary()
     if (root / ".vale.ini").is_file():
         ensure_synced(vale, root)
-    env = {
-        **os.environ,
-        "PATH": f"{vale.parent}{os.pathsep}{os.environ.get('PATH', '')}",
-    }
+    # The command belongs to the calling repository, so it leaves the hook's own
+    # virtual environment, which pre-commit exports, behind.
+    env = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
+    env["PATH"] = f"{vale.parent}{os.pathsep}{env.get('PATH', '')}"
     command = list(args.command)
     if command[0] == "vale":
         command[0] = str(vale)
