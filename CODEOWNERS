@@ -1,0 +1,6 @@
+# The workflows, the hook, the Prose package and the house terms reach every
+# repository that adopts the checks, so a maintainer reviews changes to them.
+/.github/  @jm-rivera
+/hook/     @jm-rivera
+/vale/     @jm-rivera
+/terms/    @jm-rivera
