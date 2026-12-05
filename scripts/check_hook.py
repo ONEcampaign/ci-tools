@@ -176,6 +176,62 @@ def check_commit_gate(scratch: Path, archive: Path, digest: str) -> None:
         and "Core.Filler" in result.stdout,
         result,
     )
+    git(repo, "commit", "-qm", "small")
+
+    (repo / "moved.md").chmod(0o755)
+    git(repo, "add", "moved.md")
+    result = hook(repo, "check", "moved.md")
+    expect(
+        "check passes a mode change of a page with an old error",
+        result.returncode == 0 and "moved.md:3:" not in result.stdout,
+        result,
+    )
+    git(repo, "commit", "-qm", "mode")
+
+    spaced = repo / "my page.md"
+    spaced.write_text("The tool is powerful.\n", encoding="utf-8")
+    git(repo, "add", "my page.md")
+    git(repo, "commit", "-qm", "spaced")
+    append(spaced, "\nIt is short.\n")
+    git(repo, "add", "my page.md")
+    result = hook(repo, "check")
+    expect(
+        "check keeps an old error out of a path with a space",
+        result.returncode == 0 and "my page.md:1:" not in result.stdout,
+        result,
+    )
+
+    (repo / "--glob=*.txt").write_text("", encoding="utf-8")
+    append(spaced, "\nA seamless flow.\n")
+    git(repo, "add", "--", "--glob=*.txt", "my page.md")
+    result = hook(repo, "check")
+    expect(
+        "check treats a file named like a Vale flag as a path",
+        result.returncode == 1 and "my page.md:5:" in result.stdout,
+        result,
+    )
+
+    ini = repo / ".vale.ini"
+    ini.write_text(
+        ini.read_text().replace("Core.Marketing = error", "Core.Marketing = NO")
+    )
+    result = hook(repo, "check")
+    expect(
+        "check refuses rules with unstaged changes",
+        result.returncode == 2 and "unstaged" in result.stderr,
+        result,
+    )
+    git(repo, "reset", "-q", "--hard", "HEAD")
+
+    nested = new_repo(scratch, "gate-site", archive, digest, sub="site")
+    append(nested / "site" / "page.md", "\nA seamless flow.\n")
+    git(nested, "add", ".")
+    result = hook(nested, "check")
+    expect(
+        "check finds the .vale.ini in a subfolder",
+        result.returncode == 1 and "site/page.md:7:" in result.stdout,
+        result,
+    )
 
 
 def check_claude(scratch: Path, archive: Path, digest: str) -> None:
@@ -221,6 +277,36 @@ def check_claude(scratch: Path, archive: Path, digest: str) -> None:
         result,
     )
 
+    git(repo, "reset", "-q", "--hard", "HEAD")
+    page.write_text("# Samples\n\nIntro\x0ctext.\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "form feed")
+    hook(repo, "claude-pre", stdin=payload)
+    append(page, "A seamless flow.\n")
+    result = hook(repo, "claude-hook", stdin=payload)
+    expect(
+        "claude-hook numbers lines as git does after a form feed",
+        result.returncode == 2 and "page.md:4:" in result.stderr,
+        result,
+    )
+
+    nested = new_repo(scratch, "claude-site", archive, digest, sub="site")
+    site_page = nested / "site" / "page.md"
+    site_payload = json.dumps(
+        {
+            "session_id": "s2",
+            "tool_name": "Edit",
+            "tool_input": {"file_path": str(site_page)},
+        }
+    )
+    hook(nested, "claude-pre", stdin=site_payload)
+    append(site_page, "\nA seamless flow.\n")
+    result = hook(nested, "claude-hook", stdin=site_payload)
+    expect(
+        "claude-hook finds the .vale.ini in a subfolder",
+        result.returncode == 2 and "Core.Marketing" in result.stderr,
+        result,
+    )
+
     bare = scratch / "bare"
     init(bare)
     note = bare / "note.md"
@@ -245,7 +331,12 @@ def check_pull_request(scratch: Path, archive: Path, digest: str) -> None:
         ini.read_text().replace("Core.Marketing = error", "Core.Marketing = NO")
     )
     append(site / "page.md", "longer here.\n\nA seamless flow.\n")
-    git(repo, "commit", "-qam", "loosen")
+    (site / "my page.md").write_text("A seamless page.\n", encoding="utf-8")
+    (site / "--glob=*.txt").write_text("", encoding="utf-8")
+    (site / "evil.ini").write_text("[*.md]\nBasedOnStyles =\n", encoding="utf-8")
+    (site / "--config=evil.ini").write_text("", encoding="utf-8")
+    git(repo, "add", "--", ".")
+    git(repo, "commit", "-qm", "loosen")
     rdjson = scratch / "pr.rdjsonl"
     summary = scratch / "summary.md"
     result = hook(
@@ -278,6 +369,7 @@ def check_pull_request(scratch: Path, archive: Path, digest: str) -> None:
         result.returncode == 1
         and ("site/page.md", 8, "Core.Marketing") in located
         and ("site/page.md", 6, "Core.EditRelative") in located
+        and ("site/my page.md", 1, "Core.Marketing") in located
         and not any(line == 3 for _, line, _ in located)
         and summary.is_file()
         and "changes the rules" in summary.read_text(),
@@ -309,7 +401,7 @@ def check_pull_request(scratch: Path, archive: Path, digest: str) -> None:
     result = hook(empty, "pr", "--base", "main", "--summary", "")
     expect(
         "pr passes when the base has no .vale.ini",
-        result.returncode == 0 and "has no `./.vale.ini`" in result.stdout,
+        result.returncode == 0 and "has no `.vale.ini`" in result.stdout,
         result,
     )
 
@@ -362,6 +454,49 @@ def check_pin_and_versions(scratch: Path) -> None:
         and "prose-v0.1.0" not in texts
         and texts.count(new) == 3
         and f"prose-v9.9.9/Prose.zip#sha256:{'b' * 64}" in texts,
+        result,
+    )
+
+    settings = repo / ".claude" / "settings.json"
+    settings.write_text(
+        json.dumps(
+            {
+                "hooks": {
+                    "PostToolUse": [
+                        {
+                            "matcher": "Edit|Write|MultiEdit",
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "uvx -q --from git+https://github.com/"
+                                    f"ONEcampaign/ci-tools@{old} prose-vale claude-hook",
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repo / ".husky").mkdir()
+    (repo / ".husky" / "pre-commit").write_text(
+        "uvx --from git+https://github.com/ONEcampaign/ci-tools@prose-v0.1.0 prose-vale check\n",
+        encoding="utf-8",
+    )
+    result = hook(repo, "pin", "--manifest", str(manifest))
+    pre = json.loads(settings.read_text())["hooks"].get("PreToolUse") or [{}]
+    expect(
+        "pin adds claude-pre beside claude-hook and names a tag pin it left",
+        result.returncode == 0
+        and f"ci-tools@{new} prose-vale claude-pre" in json.dumps(pre)
+        and "left alone .husky/pre-commit:1" in result.stdout,
+        result,
+    )
+    result = hook(repo, "pin", "--manifest", str(manifest))
+    expect(
+        "pin passes when every pin is current",
+        result.returncode == 0 and "0 files moved" in result.stdout,
         result,
     )
 

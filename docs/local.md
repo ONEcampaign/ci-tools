@@ -1,13 +1,13 @@
 # Checking prose before it reaches GitHub
 
-Two local checks run the same rules as the prose workflow, with the repository's own `.vale.ini`, so a pull request meets no alert that a commit did not show first:
+Two local checks run the prose workflow's rules on your own machine, from the nearest `.vale.ini` above each file. The workflow judges a pull request by the base branch's `.vale.ini`, so the two agree unless the branch changes the rules:
 
 - The commit gate runs on every commit, whoever or whatever wrote the text. It fails on an `error` in a line the commit adds and prints warnings. When Claude Code runs `git commit`, it reads the failure and fixes the text.
 - The Claude Code hook runs around every edit Claude makes and hands the alerts on the lines that edit changed back to Claude, which corrects them in the same turn.
 
 Both run `prose-vale` from this repository. It downloads Vale 3.29.0 from its GitHub release, checks the archive against the published SHA-256 digest, caches it, and runs `vale sync` whenever `.vale.ini` changes. So every collaborator and CI run the same Vale and the same rules, with nothing to install but Python for pre-commit or [uv](https://docs.astral.sh/uv/) for the rest. Homebrew cannot pin a Vale version, and a Vale built from source by pre-commit's `golang` hooks cannot fetch the grammars that comment and TSX checks need.
 
-Like the workflow, both checks keep only the alerts on lines the change adds, so old text never blocks a commit or an edit. An alert whose match spans several lines counts when any of those lines is added. A renamed file counts only its changed lines. The commit gate reads each file from the index, the snapshot `git commit` records, so an unstaged fix cannot hide a staged error. A file with no staged change is checked whole, which is what `pre-commit run --all-files` does.
+Like the workflow, both checks keep only the alerts on lines the change adds, so old text never blocks a commit or an edit. An alert whose match spans several lines counts when any of those lines is added. A renamed file counts only its changed lines. The commit gate reads each file from the index, the snapshot `git commit` records, so an unstaged fix cannot hide a staged error. It refuses to run while `.vale.ini` or the files tracked under its `StylesPath` have unstaged changes, since the commit would carry rules other than the ones it was checked by. A file with no staged change is checked whole, which is what `pre-commit run --all-files` does.
 
 Pin `ci-tools` to the same commit in the workflow, the commit gate and the Claude Code hook. `prose-vale pin` moves all of them at once ([adoption.md](adoption.md#6-update)).
 
@@ -88,7 +88,7 @@ Commit `.claude/settings.json` with two hooks, so everyone who opens the reposit
 
 `claude-pre` saves the file as it stands before the edit, in the repository's git folder. `claude-hook` compares the file after the edit with that copy, runs Vale with the repository's `.vale.ini`, and keeps the alerts on the lines the edit added. Alerts on text that was there before the edit, staged or not, stay out. With alerts, the hook exits 2 and lists them on stderr, which Claude Code passes to Claude. `claude-pre` never blocks an edit.
 
-A file that no `.vale.ini` section covers gets no alerts, so `.vale.ini` decides where the hook applies. Both hooks stay silent in a repository with no `.vale.ini`. When `claude-hook` cannot run, or finds no saved copy because `claude-pre` is missing, it prints one line to the user and lets Claude carry on. The first run in a repository downloads Vale and syncs the package, in about two seconds; later runs take about 0.2 s.
+A file that no `.vale.ini` section covers gets no alerts, so `.vale.ini` decides where the hook applies. Each file is checked under the nearest `.vale.ini` above it in the repository, so a repository whose `.vale.ini` sits in `site/` checks only files under `site/`. Both hooks stay silent for a file with no `.vale.ini` above it. When `claude-hook` cannot run, or finds no saved copy because `claude-pre` is missing, it prints one line to the user and lets Claude carry on. The first run in a repository downloads Vale and syncs the package, in about two seconds; later runs take about 0.2 s.
 
 A repository whose `.gitignore` ignores `.claude/` needs an exception, since git cannot re-include a file inside an ignored folder:
 

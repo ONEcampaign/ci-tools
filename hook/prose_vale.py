@@ -27,8 +27,6 @@ against the digest below and caches it, so every machine runs the version CI run
 from __future__ import annotations
 
 import argparse
-import codecs
-import difflib
 import hashlib
 import io
 import json
@@ -42,6 +40,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import traceback
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -176,68 +175,94 @@ def git_path(root: Path, name: str) -> Optional[Path]:
 # Diffs and the line rule
 
 
-def unquote(path: str) -> str:
-    """Undo git's C-style quoting of a path that holds special characters."""
-    if len(path) > 1 and path.startswith('"') and path.endswith('"'):
-        return codecs.escape_decode(path[1:-1].encode("utf-8"))[0].decode("utf-8")
-    return path
+DIFF_OPTIONS = ("--no-color", "--no-ext-diff", "--no-textconv", "-M")
 
 
-def parse_diff(text: str) -> dict:
-    """Return {path: set of added lines} for every file a zero-context diff names.
+def diff_entries(root: Path, *revisions: str) -> list:
+    """Return (status letter, new path) for each file a diff names, in diff order.
 
-    A renamed file with no content change maps to an empty set, so a rename adds
-    nothing. A deleted file is left out.
+    Names come from `--name-status -z`, so a path with spaces, tabs or newlines
+    arrives intact. Unmerged entries are left out, as the patch has no block for them.
     """
-    files: dict = {}
-    current: Optional[str] = None
-    for line in text.splitlines():
-        if line.startswith("diff --git "):
-            current = None
-        elif line.startswith("rename to "):
-            current = unquote(line[len("rename to ") :])
-            files.setdefault(current, set())
-        elif line.startswith("+++ "):
-            target = unquote(line[4:])
-            current = None if target == "/dev/null" else target[2:]
-            if current is not None:
-                files.setdefault(current, set())
-        elif current is not None:
-            hunk = HUNK.match(line)
-            if hunk:
-                start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
-                files[current].update(range(start, start + count))
-    return files
+    listed = git(root, "diff", *DIFF_OPTIONS, "--name-status", "-z", *revisions)
+    if listed.returncode != 0:
+        raise ProseError(f"git diff failed: {listed.stderr.strip()}")
+    tokens = listed.stdout.split("\0")
+    entries = []
+    index = 0
+    while index < len(tokens) and tokens[index]:
+        status = tokens[index][0]
+        width = 3 if status in "RC" else 2
+        if status != "U":
+            entries.append((status, tokens[index + width - 1]))
+        index += width
+    return entries
 
 
 def git_diff(root: Path, *revisions: str) -> dict:
-    """Return the added lines per file of a diff, with renames detected."""
-    diff = git(
-        root,
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "-U0",
-        "-M",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        *revisions,
-    )
-    if diff.returncode != 0:
-        raise ProseError(f"git diff failed: {diff.stderr.strip()}")
-    return parse_diff(diff.stdout)
+    """Return {path: set of added lines} for every file a diff changes.
+
+    A file whose change adds no line, such as a pure rename or a mode change, maps
+    to an empty set. A deleted file is left out.
+    """
+    entries = diff_entries(root, *revisions)
+    patch = git(root, "diff", *DIFF_OPTIONS, "-U0", *revisions)
+    if patch.returncode != 0:
+        raise ProseError(f"git diff failed: {patch.stderr.strip()}")
+    blocks: list = []
+    for line in patch.stdout.split("\n"):
+        if line.startswith("diff --git "):
+            blocks.append(set())
+        elif blocks:
+            hunk = HUNK.match(line)
+            if hunk:
+                start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
+                blocks[-1].update(range(start, start + count))
+    if len(blocks) != len(entries):
+        raise ProseError(
+            f"git diff named {len(entries)} files but printed {len(blocks)} patches"
+        )
+    return {
+        path: added
+        # The lengths are compared above; zip(strict=) needs Python 3.10.
+        for (status, path), added in zip(entries, blocks)  # noqa: B905
+        if status != "D"
+    }
 
 
 def added_between(old: bytes, new: bytes) -> set:
-    """Return the lines of new that are not in old, numbered from 1."""
-    before = old.decode("utf-8", "replace").splitlines()
-    after = new.decode("utf-8", "replace").splitlines()
+    """Return the lines of new that are not in old, numbered from 1 as git numbers them."""
+    if old == new:
+        return set()
+    with tempfile.TemporaryDirectory() as scratch:
+        before, after = Path(scratch) / "before", Path(scratch) / "after"
+        before.write_bytes(old)
+        after.write_bytes(new)
+        patch = subprocess.run(
+            [
+                "git",
+                "diff",
+                "--no-index",
+                *DIFF_OPTIONS,
+                "--text",
+                "-U0",
+                "--",
+                str(before),
+                str(after),
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+    if patch.returncode not in (0, 1):
+        raise ProseError(f"git diff failed: {patch.stderr.strip()}")
     added: set = set()
-    matcher = difflib.SequenceMatcher(a=before, b=after, autojunk=False)
-    for tag, _, _, start, end in matcher.get_opcodes():
-        if tag in ("replace", "insert"):
-            added.update(range(start + 1, end + 1))
+    for line in patch.stdout.split("\n"):
+        hunk = HUNK.match(line)
+        if hunk:
+            start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
+            added.update(range(start, start + count))
     return added
 
 
@@ -378,7 +403,14 @@ def run_vale(
         return {}
     options = [f"--config={config}"] if config else []
     run = subprocess.run(
-        [str(vale), *options, "--output=JSON", f"--minAlertLevel={min_level}", *paths],
+        [
+            str(vale),
+            *options,
+            "--output=JSON",
+            f"--minAlertLevel={min_level}",
+            "--",
+            *paths,
+        ],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -464,31 +496,62 @@ def counts(findings: list) -> str:
 # Commit gate
 
 
+def unstaged_policy(root: Path, folder: Path, config: str) -> bool:
+    """Return whether .vale.ini or the files tracked under its StylesPath differ from the index."""
+    paths = [str(folder / ".vale.ini")]
+    named = global_value(config, "StylesPath")
+    if named:
+        paths.append(str((folder / named).resolve()))
+    return git(root, "diff", "--quiet", "--", *paths).returncode == 1
+
+
 def check(args: argparse.Namespace) -> int:
-    """Lint the staged contents of files; return 1 when an error is on an added line."""
+    """Lint the staged contents of files; return 1 when an error is on an added line.
+
+    Each file is checked under the nearest .vale.ini above it, as Vale would find it
+    from that folder. The rules must be staged as they stand, so the commit is
+    checked by the rules it carries.
+    """
     root = repo_root(Path.cwd())
     if root is None:
         raise ProseError("prose-vale check runs inside a git work tree")
-    if not (root / ".vale.ini").is_file():
-        return 0
-    vale = vale_binary()
-    styles = ensure_synced(vale, root)
-    config = (root / ".vale.ini").read_text(encoding="utf-8")
     added = git_diff(root, "--cached")
     if args.files:
         names = [os.path.relpath(Path(p).resolve(), root) for p in args.files]
     else:
-        staged = git(
-            root, "diff", "--cached", "--name-only", "-M", "-z", "--diff-filter=AMR"
-        )
-        names = [name for name in staged.stdout.split("\0") if name]
-    files = {}
+        names = list(added)
+    groups: dict = {}
     for name in names:
-        blob = git_show(root, f":{name}")
-        if blob is not None:
-            files[name] = blob
-    found = lint_snapshot(vale, config, styles, files, args.min_alert_level)
-    findings = collect(found, lambda p: None if args.all_lines else added.get(p))
+        folder = config_dir((root / name).parent)
+        if folder is not None:
+            groups.setdefault(folder, []).append(name)
+    findings = []
+    vale = None
+    for folder, members in sorted(groups.items()):
+        config = (folder / ".vale.ini").read_text(encoding="utf-8")
+        if unstaged_policy(root, folder, config):
+            raise ProseError(
+                f"{os.path.relpath(folder / '.vale.ini', root)} or the styles it tracks "
+                "have unstaged changes. Stage or stash them, so the commit is checked "
+                "by the rules it carries."
+            )
+        vale = vale or vale_binary()
+        styles = ensure_synced(vale, folder)
+        prefix = os.path.relpath(folder, root).replace(os.sep, "/")
+        prefix = "" if prefix == "." else prefix + "/"
+        files = {}
+        for name in members:
+            blob = git_show(root, f":{name}")
+            if blob is not None:
+                files[name[len(prefix) :]] = blob
+        found = lint_snapshot(vale, config, styles, files, args.min_alert_level)
+        kept = collect(
+            found,
+            lambda p, prefix=prefix: None if args.all_lines else added.get(prefix + p),
+        )
+        for finding in kept:
+            finding["path"] = prefix + finding["path"]
+        findings += kept
     for finding in findings:
         print(describe(finding))
     errors = [f for f in findings if f["severity"] == "error"]
@@ -508,7 +571,7 @@ def snapshot_file(root: Path, payload: dict, file_path: Path) -> Path:
 
 
 def hook_target(payload: dict) -> Optional[tuple]:
-    """Return (root, file path) for a hook payload in a repository with .vale.ini."""
+    """Return (folder of the nearest .vale.ini, file path) for a hook payload."""
     try:
         file_path = Path(payload["tool_input"]["file_path"])
     except (KeyError, TypeError):
@@ -516,12 +579,12 @@ def hook_target(payload: dict) -> Optional[tuple]:
     if not file_path.is_absolute():
         file_path = Path(payload.get("cwd") or Path.cwd()) / file_path
     file_path = file_path.resolve()
-    root = repo_root(file_path.parent)
-    if root is None or not (root / ".vale.ini").is_file():
+    if repo_root(file_path.parent) is None:
         return None
-    if os.path.relpath(file_path, root).startswith(".."):
+    folder = config_dir(file_path.parent)
+    if folder is None:
         return None
-    return root, file_path
+    return folder, file_path
 
 
 def claude_pre(args: argparse.Namespace) -> int:
@@ -536,8 +599,11 @@ def claude_pre(args: argparse.Namespace) -> int:
         snapshot.parent.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - SNAPSHOT_MAX_AGE
         for old in snapshot.parent.iterdir():
-            if old.stat().st_mtime < cutoff:
-                old.unlink()
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink()
+            except FileNotFoundError:
+                continue
         before = file_path.read_bytes() if file_path.is_file() else b""
         snapshot.write_bytes(
             json.dumps({"exists": file_path.is_file()}).encode() + b"\n" + before
@@ -568,16 +634,16 @@ def claude_hook(args: argparse.Namespace) -> int:
         )
         return 1
     header, _, before = snapshot.read_bytes().partition(b"\n")
-    snapshot.unlink()
+    snapshot.unlink(missing_ok=True)
     if not file_path.is_file():
         return 0
     after = file_path.read_bytes()
-    added: Added = (
-        added_between(before, after) if json.loads(header).get("exists") else None
-    )
-    if added is not None and not added:
-        return 0
     try:
+        added: Added = (
+            added_between(before, after) if json.loads(header).get("exists") else None
+        )
+        if added is not None and not added:
+            return 0
         vale = vale_binary()
         ensure_synced(vale, root)
         found = run_vale(vale, root, [relative], args.min_alert_level)
@@ -690,8 +756,9 @@ def pull_request(args: argparse.Namespace) -> int:
         policy = base_policy(repo, args.base, workdir, Path(scratch))
         if policy is None:
             note = (
-                f"The base branch has no `{workdir}/.vale.ini`, so there are no rules "
-                "to check against. The check applies after this .vale.ini merges."
+                f"The base branch has no `{posixpath.normpath(posixpath.join(workdir, '.vale.ini'))}`, so "
+                "there are no rules to check against. The check starts once a "
+                ".vale.ini is on the base branch."
             )
             print(note)
             write_summary(args.summary, title, [note], [])
@@ -713,8 +780,8 @@ def pull_request(args: argparse.Namespace) -> int:
         finding["path"] = prefix + finding["path"]
     notes = [
         (
-            f"Rules from `.vale.ini` and the styles it tracks at the base, "
-            f"{args.base[:7]}. {counts(findings)} on added lines."
+            f"Rules from `{posixpath.normpath(posixpath.join(workdir, '.vale.ini'))}` and the styles it "
+            f"tracks at the base, {args.base[:7]}. Added lines: {counts(findings)}."
         )
     ]
     policy_paths = [posixpath.join(workdir, ".vale.ini")]
@@ -724,8 +791,9 @@ def pull_request(args: argparse.Namespace) -> int:
     changed = git(repo, "diff", "--quiet", start, args.head, "--", *policy_paths)
     if changed.returncode == 1:
         notes.append(
-            "This pull request changes the rules. They apply to pull requests after "
-            "it merges. Run the workflow by hand on this branch for a report under them."
+            "This pull request changes the rules. Pull requests are checked by them "
+            "once it merges. Run the workflow by hand on this branch for a report "
+            "under them."
         )
     for finding in findings:
         print(describe(finding))
@@ -748,7 +816,8 @@ def text(args: argparse.Namespace) -> int:
         policy = base_policy(repo, args.base, workdir, Path(scratch))
         if policy is None:
             note = (
-                f"The base branch has no `{workdir}/.vale.ini`, so there are no rules."
+                f"The base branch has no `{posixpath.normpath(posixpath.join(workdir, '.vale.ini'))}`, "
+                "so there are no rules."
             )
             print(note)
             write_summary(args.summary, title, [note], [])
@@ -766,7 +835,7 @@ def text(args: argparse.Namespace) -> int:
                 f"::{kinds[finding['severity']]} title={finding['check']}::"
                 f"{args.as_name} line {finding['line']}: {finding['message']}"
             )
-    write_summary(args.summary, title, [f"{counts(findings)}."], findings)
+    write_summary(args.summary, title, [f"Findings: {counts(findings)}."], findings)
     failing = [f for f in findings if RANK[f["severity"]] >= RANK[args.fail_level]]
     return 1 if failing else 0
 
@@ -840,7 +909,43 @@ PIN_FILES = (
     "package.json",
     ".lintstagedrc",
     ".lintstagedrc.json",
+    ".lintstagedrc.yaml",
+    ".lintstagedrc.yml",
+    ".lintstagedrc.js",
+    ".lintstagedrc.mjs",
+    ".lintstagedrc.cjs",
+    "lint-staged.config.js",
+    "lint-staged.config.mjs",
+    "lint-staged.config.cjs",
 )
+# References that pin ci-tools: a workflow, package or uvx ref, or a pre-commit rev.
+PINNED = re.compile(
+    r"ONEcampaign/ci-tools\S*@\S+|ONEcampaign/ci-tools/releases/download/\S+"
+    r"|repo: https://github\.com/ONEcampaign/ci-tools\s*\n\s*rev:[^\n]*"
+)
+
+
+def add_claude_pre(text: str) -> str:
+    """Add the claude-pre PreToolUse hook to settings that run claude-hook without it."""
+    if "prose-vale claude-hook" not in text or "prose-vale claude-pre" in text:
+        return text
+    settings = json.loads(text)
+    found = re.search(r"git\+https://github\.com/ONEcampaign/ci-tools@\S+", text)
+    if found is None:
+        return text
+    command = (
+        "command -v uvx >/dev/null 2>&1 || exit 0; "
+        f"uvx -q --from {found.group(0)} prose-vale claude-pre"
+    )
+    hooks = settings.setdefault("hooks", {})
+    hooks["PreToolUse"] = [
+        *hooks.get("PreToolUse", []),
+        {
+            "matcher": "Edit|Write|MultiEdit",
+            "hooks": [{"type": "command", "command": command, "timeout": 60}],
+        },
+    ]
+    return json.dumps(settings, indent=2) + "\n"
 
 
 def pin(args: argparse.Namespace) -> int:
@@ -879,12 +984,23 @@ def pin(args: argparse.Namespace) -> int:
             for key, value in values.items():
                 replacement = replacement.replace("{" + key + "}", value)
             after = pattern.sub(replacement, after)
+        if path.name == "settings.json" and path.parent.name == ".claude":
+            after = add_claude_pre(after)
+        for found in PINNED.finditer(after):
+            if values["commit"] not in found.group(0) and (
+                values["package"] not in found.group(0)
+            ):
+                number = after.count("\n", 0, found.end()) + 1
+                print(
+                    f"left alone {path.relative_to(root)}:{number}: "
+                    f"{found.group(0).split()[-1]}; move it to {manifest['tag']} by hand"
+                )
         if after != before:
             path.write_text(after, encoding="utf-8")
             changed += 1
             print(f"pinned {path.relative_to(root)} to {manifest['tag']}")
     print(f"prose-vale pin: {changed} files moved to {manifest['tag']}.")
-    return 0 if changed else 1
+    return 0
 
 
 def main(argv: Optional[list] = None) -> int:
@@ -937,11 +1053,18 @@ def main(argv: Optional[list] = None) -> int:
     sub.set_defaults(handler=pin)
 
     args = parser.parse_args(argv)
+    # Exit 1 means findings. A failure to run exits 2, or 3 for an unexpected error,
+    # except in the Claude Code hooks, where exit 2 would block Claude and 1 shows
+    # the message to the user.
+    hook = args.name.startswith("claude")
     try:
         return args.handler(args)
     except ProseError as error:
         print(f"prose-vale: {error}", file=sys.stderr)
-        return 2
+        return 1 if hook else 2
+    except Exception:  # noqa: BLE001 - reported as a failure to run, never as findings
+        traceback.print_exc()
+        return 1 if hook else 3
 
 
 if __name__ == "__main__":

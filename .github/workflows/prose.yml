@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$EVENT" in
-            pull_request|pull_request_target) ;;
+            pull_request) ;;
             *) echo "::error::Review mode runs on pull_request events, not ${EVENT}."; exit 1 ;;
           esac
           if [ "$VALE_VERSION" != "3.29.0" ]; then
@@ -106,8 +106,12 @@ jobs:
             --rdjson "$RUNNER_TEMP/prose.rdjsonl"
           echo "status=$?" >> "$GITHUB_OUTPUT"
 
+      # Posting is best effort: the result comes from the lint step, so a failed
+      # download, a refused comment or an annotation cap cannot pass or fail the job.
       - name: Install reviewdog
+        id: reviewdog
         if: steps.prose.outputs.status == '0' || steps.prose.outputs.status == '1'
+        continue-on-error: true
         run: |
           set -euo pipefail
           archive="reviewdog_${REVIEWDOG_VERSION}_Linux_x86_64.tar.gz"
@@ -117,10 +121,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/reviewdog" reviewdog
           echo "$RUNNER_TEMP/reviewdog" >> "$GITHUB_PATH"
 
-      # Posting is best effort: the result comes from the lint step, so a refused
-      # comment or an annotation cap cannot pass or fail the job.
       - name: Comment on the lines
-        if: steps.prose.outputs.status == '0' || steps.prose.outputs.status == '1'
+        if: steps.reviewdog.outcome == 'success'
         continue-on-error: true
         working-directory: repo
         env:
@@ -144,6 +146,8 @@ jobs:
   report:
     if: inputs.mode == 'report'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Check out the branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

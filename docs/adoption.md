@@ -83,7 +83,7 @@ jobs:
 
 Pin both lines to the same commit of `ci-tools`. The caller grants `pull-requests: write` and `checks: write`, since a reusable workflow cannot raise them. `edited` re-checks a pull request after its title or body changes. Running the workflow by hand (`workflow_dispatch`) runs the report.
 
-A pull request is checked against the base branch's `.vale.ini` and the vocabularies it tracks, so a pull request that loosens a rule is still judged by the rule it loosens. The job summary says when a pull request changes the rules. One result follows: the pull request that adds `.vale.ini` passes, and its summary says the base branch has no rules, and a rule change first applies to the pull requests opened after it merges.
+A pull request is checked against the base branch's `.vale.ini` and the vocabularies it tracks, so a pull request that loosens a rule is still judged by the rule it loosens. The job summary says when a pull request changes the rules. One result follows: the pull request that adds `.vale.ini` passes, and its summary says the base branch has no rules. Once a rule change merges, every open pull request meets it at its next push or edit. The base branch's `.vale.ini` must name a `StylesPath` inside the repository.
 
 The caller workflow itself runs from the pull request's branch, so a pull request could still edit it. Put `.github/workflows/` and `.vale.ini` under a code owner and require code-owner review on the default branch:
 
@@ -128,7 +128,7 @@ Every release publishes `prose-manifest.json`, which names the package URL and d
 uvx --from git+https://github.com/ONEcampaign/ci-tools@prose-vX.Y.Z prose-vale pin prose-vX.Y.Z
 ```
 
-The command moves the `Packages` line in every tracked `.vale.ini`, the `uses:` lines in `.github/workflows/`, the pre-commit `rev` and the commit in `.claude/settings.json`, `.husky/pre-commit` and lint-staged configuration, and lists each file it changed. `--manifest path` reads a downloaded manifest. Dependabot updates none of these pins, since the digest is not a version it reads.
+The command moves the `Packages` line in every tracked `.vale.ini`, the `uses:` lines in `.github/workflows/`, the pre-commit `rev` and the commit in `.claude/settings.json`, `.husky/pre-commit`, `package.json` and the `.lintstagedrc` and `lint-staged.config` files, and lists each file it changed. It adds the `claude-pre` hook to a `.claude/settings.json` that runs `claude-hook` without it, which a repository adopted before `prose-v0.3.0` needs. It names, by file and line, any ci-tools reference it cannot move, such as one pinned to a tag, and exits 0 when every pin is current. `--manifest path` reads a downloaded manifest. Dependabot updates none of these pins, since the digest is not a version it reads.
 
 The release workflow publishes only a tag `prose-vX.Y.Z` whose version matches `pyproject.toml` and whose commit is on `main`. `prose-vale` pins the Vale version, and the workflows refuse a `vale-version` input that differs from it. Keep any other CI job that installs Vale on the same version.
 
