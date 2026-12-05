@@ -1,0 +1,5 @@
+USD 25
+25 USD
+$25
+Euro 25
+25 euros

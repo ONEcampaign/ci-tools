@@ -1,0 +1,26 @@
+# Personify
+
+- The file names the unit.
+- The page says so.
+- The field tells you the unit.
+- The API knows the place.
+- The pipeline decides which rows stay.
+- The dialog result asks for a name.
+- The record wants a date.
+- The server thinks the call failed.
+- The graph understands codes.
+- The source believes it.
+- The refusal suggests a fix.
+- The cache spec remembers the call.
+- The table expects a year.
+- The data lives here.
+- The header sits above.
+- The response speaks for itself.
+- The link promises speed.
+- The tool cares about units.
+- The query worries the team.
+- The response said so.
+- The page told you.
+- The API knew it.
+- The pipeline decided it.
+- The page asked for it.

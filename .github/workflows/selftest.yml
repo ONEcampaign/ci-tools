@@ -1,0 +1,26 @@
+# Runs the reusable workflows from this commit on pull requests that change them or
+# the self-test sample, as a calling repository would run them.
+name: Self-test
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    paths:
+      - selftest/**
+      - .github/workflows/prose.yml
+      - .github/workflows/pr-text.yml
+      - .github/workflows/selftest.yml
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  prose:
+    uses: ./.github/workflows/prose.yml
+    with:
+      workdir: selftest
+
+  pr-text:
+    uses: ./.github/workflows/pr-text.yml

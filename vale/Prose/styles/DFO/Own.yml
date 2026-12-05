@@ -1,0 +1,8 @@
+extends: existence
+message: "Cut '%s'. 'The provider's currency' says the same as 'the provider's own currency'."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#plain-words
+level: warning
+ignorecase: true
+vocab: false
+tokens:
+  - own

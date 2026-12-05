@@ -1,0 +1,110 @@
+{
+  "description": "ONE house-style terms. scripts/build_terms.py writes the Vale rules in vale/Prose/styles/ONE/ and the ONE vocabulary from this file, and the data.one.org CMS prose check can read the same entries. A pattern is a regular expression valid in JavaScript and in Vale (RE2 with lookarounds), with no inline flags; ignoreCase sets case. A match is a problem unless its text is in allowed, or in allowedAtSentenceStart and it opens a sentence. The rules map gives each Vale rule its message; an entry's own message is for the CMS prose check.",
+  "source": "The data.one.org CMS prose check (HOUSE_TERMS and its word list) and ONE's writing guide for data.one.org stories (Mechanics: Spelling and terms).",
+  "rules": {
+    "SubSaharan": "Write 'sub-Saharan Africa', with a lower-case 'sub' and a hyphen, in place of '%s'.",
+    "IncomeGroups": "Hyphenate the income group: '%s' becomes, for example, 'low-income' or 'lower-middle-income'.",
+    "Policymaker": "Write 'policymaker' as one word in place of '%s'.",
+    "DecisionMaker": "Hyphenate 'decision-maker' in place of '%s'."
+  },
+  "terms": [
+    {
+      "code": "house/sub-saharan-africa",
+      "rule": "SubSaharan",
+      "pattern": "\\bsub[- ]?saharan\\b",
+      "ignoreCase": true,
+      "allowed": [
+        "sub-Saharan"
+      ],
+      "allowedAtSentenceStart": [
+        "Sub-Saharan"
+      ],
+      "message": "Write \"sub-Saharan Africa\", with a lower-case \"sub\" and a hyphen.",
+      "fix": {
+        "text": "sub-Saharan",
+        "atSentenceStart": "Sub-Saharan"
+      }
+    },
+    {
+      "code": "house/sub-saharan-africa",
+      "rule": "SubSaharan",
+      "pattern": "\\bSSA\\b",
+      "ignoreCase": false,
+      "allowed": [],
+      "allowedAtSentenceStart": [],
+      "message": "Write \"sub-Saharan Africa\" in full, not \"SSA\".",
+      "fix": {
+        "text": "sub-Saharan Africa",
+        "atSentenceStart": "Sub-Saharan Africa"
+      }
+    },
+    {
+      "code": "house/income-group",
+      "rule": "IncomeGroups",
+      "pattern": "\\b(?:(?:low|high|middle)\\s+|(?:lower|upper)(?:\\s+middle[\\s-]+|-middle\\s+))income(?=\\s+(?:countr|econom|nation|group|status))",
+      "ignoreCase": true,
+      "allowed": [],
+      "allowedAtSentenceStart": [],
+      "message": "Hyphenate income groups: low-income, lower-middle-income, upper-middle-income and high-income countries.",
+      "fix": {
+        "replace": "\\s+",
+        "with": "-"
+      }
+    },
+    {
+      "code": "house/policymaker",
+      "rule": "Policymaker",
+      "pattern": "\\bpolicy[- ]makers?\\b",
+      "ignoreCase": true,
+      "allowed": [],
+      "allowedAtSentenceStart": [],
+      "message": "Write \"policymaker\" as one word.",
+      "fix": {
+        "replace": "[- ]",
+        "with": ""
+      }
+    },
+    {
+      "code": "house/decision-maker",
+      "rule": "DecisionMaker",
+      "pattern": "\\bdecision ?makers?\\b",
+      "ignoreCase": true,
+      "allowed": [],
+      "allowedAtSentenceStart": [],
+      "message": "Hyphenate \"decision-maker\".",
+      "fix": {
+        "replace": "^(decision) ?",
+        "with": "$1-"
+      }
+    }
+  ],
+  "accept": [
+    "Bunia",
+    "Cabo",
+    "Côte",
+    "d'Ivoire",
+    "d’Ivoire",
+    "Rwampara",
+    "BioNTech",
+    "DRC",
+    "ECDC",
+    "Frontières",
+    "G7",
+    "G20",
+    "Gavi",
+    "MDB",
+    "Médecins",
+    "MSF",
+    "ODA",
+    "PEPFAR",
+    "UNAIDS",
+    "UNGA",
+    "Unitaid",
+    "TB",
+    "WHO",
+    "antiretroviral",
+    "antiretrovirals",
+    "biosafety",
+    "CO2"
+  ]
+}

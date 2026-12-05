@@ -1,0 +1,39 @@
+extends: existence
+message: "Cut '%s'. State the fact that would make the claim instead."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#coremarketing
+level: warning
+ignorecase: true
+# A short, fixed list: dfo-docs's marketing words and the hype words in ONE's
+# writing.md ("What to cut"). The website's contributor rules list "robust" and
+# "actually" as well. Exceptions keep the statistical senses: robust standard
+# errors, robust to a violation, and powerful tests.
+exceptions:
+  - robust standard errors?
+  - robust to
+  - powerful tests?
+tokens:
+  - powerful
+  - robust
+  - actually
+  - seamless
+  - seamlessly
+  - cutting-edge
+  - state-of-the-art
+  - world-class
+  - best-in-class
+  - game-changing
+  - revolutionary
+  - effortless
+  - effortlessly
+  - really
+  - truly
+  - genuinely
+  - incredibly
+  - crucial
+  - pivotal
+  - transformative
+  - groundbreaking
+  - unprecedented
+  - holistic
+  - a testament to
+  - now more than ever

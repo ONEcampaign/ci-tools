@@ -1,0 +1,11 @@
+extends: existence
+message: "Write US dollars as 'US$25 million' and euros as '€25 million', in place of '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#onecurrency
+level: suggestion
+nonword: true
+tokens:
+  - '\bUSD\s?\d[\d,.]*'
+  - '\d[\d,.]*\s?(?:USD|dollars)\b'
+  - '(?<![\w$])\$\d[\d,.]*'
+  - '\b[Ee]uros?\s?\d[\d,.]*'
+  - '\d[\d,.]*\s?[Ee]uros?\b'

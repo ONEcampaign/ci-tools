@@ -1,0 +1,10 @@
+extends: existence
+message: "Spell out the number that starts this sentence: '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#onenumberstart
+level: suggestion
+scope: sentence & ~comment & ~table
+nonword: true
+# Code comments and table cells are left out: a wrapped comment line or a cell
+# often opens with a number without opening a sentence.
+tokens:
+  - '^\d[\d,.]*(?=\s+[a-z])'

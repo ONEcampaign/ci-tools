@@ -1,0 +1,11 @@
+extends: existence
+message: "Write '%s' as a plain negative, such as 'does not need an account' for 'needs no account'."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#sentences
+level: warning
+ignorecase: true
+# A verb followed by "no" and a noun reads as translated: "needs no account",
+# "creates no link", "returns no rows". "Has no" and "is no" stay allowed, since
+# "the DFO has no project documents" is ordinary English, as does "with no".
+vocab: false
+tokens:
+  - '\b(?:needs?|needed|requires?|required|takes?|took|uses?|used|creates?|created|contains?|contained|gives?|gave|finds?|found|returns?|returned|shares?|shared|makes?|made|adds?|added|sends?|sent|shows?|showed|lists?|listed|offers?|offered|asks?|asked|sets?|leaves?|left|carr(?:y|ies|ied)|keeps?|kept|gets?|got|raises?|raised|costs?|pays?|paid) no\b'

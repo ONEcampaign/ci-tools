@@ -1,0 +1,10 @@
+extends: existence
+message: "Spell out numbers from one to nine: '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#onesmallnumbers
+level: suggestion
+nonword: true
+# A lone digit before a plural word ("3 countries"). A digit that labels a thing
+# ("step 1", "code 2", "version 3"), a digit before a verb ("1 is") and units
+# ("5 km") do not match, nor does a digit after a package name ("oda_data 3").
+tokens:
+  - '(?<![\w.,/-])(?<!\w_\w*\s)(?<!(?i:step|code|version|level|phase|item|type|number|row|column|line|page|table|figure|chapter|section|part|tier|option|case)\s)[1-9]\s+(?!(?:km|kg|mm|cm|ml|GB|MB|KB|TB|is|was|has|does|exists|means|returns|gets|runs|goes|uses|makes|takes|needs|keeps|stays|carries|holds|contains|lists|shows|gives)\b)[a-z]+s\b'

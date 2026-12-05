@@ -1,0 +1,18 @@
+extends: existence
+message: "Say what '%s' means literally: has, contains, lists, gives, or shows."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#say-what-a-thing-does
+level: warning
+ignorecase: true
+# Terms in the DFO vocabulary, such as API and DFO, would otherwise exempt a match.
+vocab: false
+# Possession and storage verbs used of data, files and records. A quoted UI
+# string or SDK message keeps its wording inside a `<!-- vale DFO.Holds = NO -->`
+# comment pair.
+tokens:
+  - holds?
+  - held
+  - holding
+  - carr(?:y|ies|ied|ying)
+  - lives in
+  - lives on
+  - lives under

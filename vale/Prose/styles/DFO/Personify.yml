@@ -1,0 +1,14 @@
+extends: existence
+message: "A thing does not think or speak: rewrite '%s' to say what it has, gives, or shows."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#say-what-a-thing-does
+level: warning
+ignorecase: true
+# Terms in the DFO vocabulary, such as API and DFO, would otherwise exempt a match.
+vocab: false
+# A page, file, field or system does not name, say, know, decide or ask. A
+# language model may: Studio, an assistant, an agent, or a model reads a question
+# and decides, so those subjects stay off the list, as does "the DFO", which is
+# both the organisation and the assistant that answers questions. "Names" fires only before a
+# determiner, so the noun in "file names" and "source names" passes.
+tokens:
+  - '\b(?:page|file|field|column|row|record|refusal|result|response|table|API|pipeline|header|error|message|manifest|bundle|dataset|citation|link|card|chart|canvas|server|endpoint|SDK|spec|section|list|code|value|flag|docs?|tab|panel|note|log|version|description|trace|fix|id|key|URL|graph|ontology|catalogue|request|query|unit|facet|recipe|provenance|source|tool|output|data)s? (?:names (?:the|its|a|an|each|every|one|both|all|which|this|that)|says|said|tells|told|knows|knew|decides|decided|asks|asked|wants|thinks|understands|believes|suggests|remembers|expects|lives|sits|speaks|promises|cares|worries|prefers)\b'

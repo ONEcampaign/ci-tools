@@ -1,0 +1,6 @@
+dist/
+__pycache__/
+.DS_Store
+# Written by `vale sync` into the StylesPath.
+vale/Prose/styles/config/grammars/
+vale/Prose/styles/.vale-config/

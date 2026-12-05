@@ -1,0 +1,7 @@
+extends: existence
+message: "Separate thousands with commas: '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#onethousands
+level: suggestion
+nonword: true
+tokens:
+  - '(?<![\w.,/"“''-])\d{5,}(?![\w.,/"”''-])'

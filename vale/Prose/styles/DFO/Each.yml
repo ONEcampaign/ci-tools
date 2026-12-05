@@ -1,0 +1,10 @@
+extends: existence
+message: "Check whether '%s' is needed: a plural ('the rows'), 'a', or 'every' usually reads better."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#plain-words
+level: suggestion
+ignorecase: true
+vocab: false
+# A warning, since "each" is right when the sentence means one at a time:
+# "check that each part's status is definite".
+tokens:
+  - each

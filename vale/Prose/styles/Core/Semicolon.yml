@@ -1,0 +1,8 @@
+extends: existence
+message: "Use a semicolon only between list items that contain commas; use a full stop here."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#coresemicolon
+level: warning
+scope: sentence
+nonword: true
+tokens:
+  - '(?<=^[^,]*);(?=[^,]*$)'

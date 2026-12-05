@@ -1,0 +1,64 @@
+extends: existence
+message: "Cut '%s', or state the fact that makes it true."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#corefiller
+level: warning
+ignorecase: true
+# A term in a vocabulary would otherwise exempt a match.
+vocab: false
+# Hedges, fillers and intensifiers, chosen from the hedges, weasels and fillers
+# lists that retext-intensify uses. Words that state a fact in technical prose,
+# such as may, can, often, usually, most, some, and approximately, stay off the
+# list, as do "kind of" and "sort of", which name a type. Core.Marketing covers really, truly, genuinely, actually and incredibly.
+exceptions:
+  - statistically significant
+  - significantly different
+tokens:
+  - a bit
+  - a lot
+  - lots of
+  - absolutely
+  - apparently
+  - arguably
+  - basically
+  - certainly
+  - clearly
+  - completely
+  - definitely
+  - easily
+  - entirely
+  - especially
+  - essentially
+  - exceedingly
+  - extremely
+  - fairly
+  - frankly
+  - hopefully
+  - interestingly
+  - just
+  - literally
+  - more or less
+  - nicely
+  - obviously
+  - of course
+  - presumably
+  - pretty much
+  - quite
+  - relatively
+  - remarkably
+  - seriously
+  - significantly
+  - simply
+  - somehow
+  - somewhat
+  - supposedly
+  - surely
+  - surprisingly
+  - totally
+  - ultimately
+  - very
+  - virtually
+  - note that
+  - it is worth noting
+  - it should be noted
+  - in order to
+  - currently

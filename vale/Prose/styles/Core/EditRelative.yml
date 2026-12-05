@@ -1,0 +1,16 @@
+extends: existence
+message: "Describe the current state: '%s' reads relative to an earlier version."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#coreeditrelative
+level: warning
+ignorecase: true
+# A fixed list of phrases that only describe a change. "Now" on its own stays
+# allowed, since tutorials use it for the next step ("Now run the script") and
+# for the present moment ("The file is now open").
+tokens:
+  - no longer
+  - previously
+  - formerly
+  - anymore
+  - as of
+  - from now on
+  - now (?:supports?|returns?|includes?|accepts?|offers?|requires?)

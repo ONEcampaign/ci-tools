@@ -1,0 +1,14 @@
+extends: existence
+message: "Use a colon only before a list or a quotation; rewrite this as a plain sentence."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#corecolon
+level: suggestion
+scope: paragraph
+nonword: true
+# A colon followed, in the same sentence, by a clause with no comma announces a
+# conclusion ("The answer is clear: we act."). A colon that ends a paragraph, opens
+# a quotation, opens an inline list (which has commas), or follows a label of up to
+# three words at the start of a line passes: "Testing: ...", and the `name: text`
+# and `path (str): text` lines of a Google-style docstring. List items, headings and
+# table cells are other scopes.
+tokens:
+  - '(?<!(?:^|\n)\s*[-*]?\s*(?:\S+\s+\([^)\n]*\)|\S+(?:\s+\S+){0,2}))(?<!\d):\s+(?!["“‘'']|\x{60})[^.;:,!?\n]+[.!?]'

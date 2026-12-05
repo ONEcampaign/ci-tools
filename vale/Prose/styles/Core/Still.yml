@@ -1,0 +1,14 @@
+extends: existence
+message: "Check '%s': if it contrasts with an earlier version, describe the current state."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#corestill
+level: suggestion
+ignorecase: true
+vocab: false
+# "Still" often reads relative to a change ("the API still returns rows"), and as
+# often means "even so" or "motionless", so this is a prompt to look, not a ban.
+exceptions:
+  - still images?
+  - stand(?:s|ing)? still
+  - still water
+tokens:
+  - still

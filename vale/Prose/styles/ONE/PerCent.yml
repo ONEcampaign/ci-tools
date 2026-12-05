@@ -1,0 +1,11 @@
+extends: existence
+message: "Write '%' after a number and 'per cent' in words elsewhere, in place of '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#onepercent
+level: warning
+ignorecase: true
+vocab: false
+nonword: true
+# "Percent-encoding" is the name of a URL encoding, so it passes.
+tokens:
+  - '\bpercent\b(?!-(?:en|de)cod)'
+  - '\d per cent\b'

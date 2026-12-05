@@ -1,0 +1,7 @@
+extends: existence
+message: "Write 'million' or 'billion' in full, in place of '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#onemillions
+level: suggestion
+nonword: true
+tokens:
+  - '\b\d[\d,.]*\s?(?:bn|mn|bln|mln|M|B)\b'

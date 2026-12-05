@@ -1,0 +1,135 @@
+# Checks a pull request's title and body. The title must be a Conventional Commit
+# subject; the body runs through Vale with the caller's .vale.ini, under the section
+# that matches `pr-body.md`. Call it from a workflow triggered by `pull_request` with
+# types opened, edited, synchronize and reopened, so an edited title or body is
+# checked again.
+name: PR text
+
+on:
+  workflow_call:
+    inputs:
+      types:
+        description: Comma-separated commit types the title may use.
+        type: string
+        default: feat,fix,refactor,perf,test,docs,ci,chore,build,revert
+      max-length:
+        description: Longest title allowed, in characters.
+        type: number
+        default: 72
+      require-scope:
+        description: "Whether the title must name a scope, as in `fix(api): ...`."
+        type: boolean
+        default: false
+      vale-version:
+        description: Vale CLI version.
+        type: string
+        default: "3.29.0"
+      vale-sha256:
+        description: SHA-256 of the Linux 64-bit Vale archive for vale-version.
+        type: string
+        default: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
+      fail-level:
+        description: Lowest Vale alert level in the body that fails the job (error, warning, suggestion or none).
+        type: string
+        default: error
+      min-alert-level:
+        description: Lowest Vale alert level reported for the body.
+        type: string
+        default: warning
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          TYPES: ${{ inputs.types }}
+          MAX: ${{ inputs.max-length }}
+          REQUIRE_SCOPE: ${{ inputs.require-scope }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TITLE}" ]; then
+            echo "::error::No pull request title: call this workflow from a pull_request event."
+            exit 1
+          fi
+          types="$(printf '%s' "$TYPES" | tr -d ' ' | tr ',' '|')"
+          scope='(\([a-z0-9][a-z0-9._/-]*\))'
+          if [ "$REQUIRE_SCOPE" != "true" ]; then scope="${scope}?"; fi
+          pattern="^(${types})${scope}!?: [^A-Z].*[^.]$"
+          problems=0
+          if ! printf '%s' "$TITLE" | grep -Eq "$pattern"; then
+            echo "::error title=PR title::'${TITLE}' is not 'type(scope): lower-case summary' with a type from: ${TYPES//,/, }, and no full stop at the end."
+            problems=1
+          fi
+          length="$(printf '%s' "$TITLE" | wc -m | tr -d ' ')"
+          if [ "$length" -gt "$MAX" ]; then
+            echo "::error title=PR title::The title has ${length} characters; keep it to ${MAX}."
+            problems=1
+          fi
+          if [ "$problems" -eq 0 ]; then echo "Title OK: ${TITLE}"; fi
+          exit "$problems"
+
+  body:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Vale
+        env:
+          VALE_VERSION: ${{ inputs.vale-version }}
+          VALE_SHA256: ${{ inputs.vale-sha256 }}
+        run: |
+          set -euo pipefail
+          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${archive}"
+          echo "${VALE_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/vale"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale"
+          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+
+      - name: Lint the body
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          FAIL_LEVEL: ${{ inputs.fail-level }}
+          MIN_LEVEL: ${{ inputs.min-alert-level }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BODY}" ]; then
+            echo "::warning title=PR body::The pull request has no description."
+            exit 0
+          fi
+          printf '%s\n' "$BODY" > pr-body.md
+          vale sync --plain-progress > /dev/null
+          vale --output=JSON --minAlertLevel="$MIN_LEVEL" pr-body.md > "$RUNNER_TEMP/alerts.json" || true
+          python3 - "$RUNNER_TEMP/alerts.json" "$FAIL_LEVEL" <<'PY'
+          import json, os, sys
+          path, fail_level = sys.argv[1], sys.argv[2]
+          try:
+              data = json.load(open(path, encoding="utf-8"))
+          except json.JSONDecodeError:
+              print("::error::Vale did not return JSON; check the caller's .vale.ini.")
+              sys.exit(2)
+          alerts = data.get("pr-body.md", [])
+          order = {"suggestion": 1, "warning": 2, "error": 3}
+          threshold = order.get(fail_level, 99)
+          kind = {"suggestion": "notice", "warning": "warning", "error": "error"}
+          lines = ["### PR body", ""]
+          failed = False
+          for a in alerts:
+              sev = a["Severity"]
+              failed |= order.get(sev, 0) >= threshold
+              print(f"::{kind.get(sev, 'notice')} title={a['Check']}::Body line {a['Line']}: {a['Message']}")
+              lines.append(f"- line {a['Line']}, {sev}, `{a['Check']}`: {a['Message']}")
+          if not alerts:
+              lines.append("No alerts.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+          print(f"{len(alerts)} alerts in the PR body.")
+          sys.exit(1 if failed else 0)
+          PY

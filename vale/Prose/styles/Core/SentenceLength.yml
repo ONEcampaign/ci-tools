@@ -1,0 +1,7 @@
+extends: occurrence
+message: "Split this sentence: it runs past 35 words."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#coresentencelength
+level: suggestion
+scope: sentence
+max: 35
+token: \b(\w+)\b

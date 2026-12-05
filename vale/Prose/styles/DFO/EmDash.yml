@@ -1,0 +1,7 @@
+extends: existence
+message: "Use a full stop, comma, colon, or brackets in place of the em dash."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#punctuation
+level: warning
+nonword: true
+tokens:
+  - "\u2014"

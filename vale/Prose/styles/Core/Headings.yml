@@ -1,0 +1,8 @@
+extends: capitalization
+message: "Write the heading '%s' in sentence case."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#coreheadings
+level: warning
+scope: heading
+match: $sentence
+indicators:
+  - ":"

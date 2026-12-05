@@ -1,0 +1,167 @@
+# Lints prose with Vale and the caller's .vale.ini.
+#
+# mode: review (the default) runs vale-cli/vale-action on a pull request and posts
+# alerts on added lines only, so text a pull request does not touch never fails it.
+# The job fails when an added line raises an alert at fail-level or above.
+#
+# mode: report lints every file the .vale.ini covers and writes the number of alerts
+# per rule to the job summary, with the rules that raise none. A rule with no alerts
+# is ready to promote to `error` in the .vale.ini. It never fails on alerts.
+#
+# The caller grants the permissions: `contents: read`, and for review mode
+# `pull-requests: write` and `checks: write`. Pull requests from forks get a
+# read-only token and fall back to annotations.
+name: Prose
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: review (pull request comments on added lines) or report (whole-tree counts).
+        type: string
+        default: review
+      vale-version:
+        description: Vale CLI version, 3.29.0 or later so that package digests are checked.
+        type: string
+        default: "3.29.0"
+      vale-sha256:
+        description: SHA-256 of the Linux 64-bit Vale archive for vale-version (report mode).
+        type: string
+        default: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
+      reviewdog-version:
+        description: reviewdog version for vale-action.
+        type: string
+        default: "0.21.0"
+      workdir:
+        description: Directory holding the .vale.ini, relative to the repository root.
+        type: string
+        default: "."
+      files:
+        description: What Vale lints, relative to workdir; "all" means everything the .vale.ini covers.
+        type: string
+        default: all
+      fail-level:
+        description: Lowest alert level on an added line that fails the job (error, warning, any or none).
+        type: string
+        default: error
+      min-alert-level:
+        description: Lowest alert level posted on the pull request.
+        type: string
+        default: warning
+      filter-mode:
+        description: reviewdog filter (added, diff_context, file or nofilter).
+        type: string
+        default: added
+      reporter:
+        description: reviewdog reporter (github-pr-review posts review comments with suggested fixes).
+        type: string
+        default: github-pr-review
+
+jobs:
+  review:
+    if: inputs.mode == 'review'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    steps:
+      - name: Require Vale 3.29.0 or later
+        env:
+          VALE_VERSION: ${{ inputs.vale-version }}
+        run: |
+          set -euo pipefail
+          lowest="$(printf '%s\n%s\n' "3.29.0" "$VALE_VERSION" | sort -V | head -n1)"
+          if [ "$lowest" != "3.29.0" ]; then
+            echo "::error::vale-version ${VALE_VERSION} ignores package digests; use 3.29.0 or later."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: vale-cli/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff # v3.0.0
+        with:
+          version: ${{ inputs.vale-version }}
+          reviewdog_version: ${{ inputs.reviewdog-version }}
+          workdir: ${{ inputs.workdir }}
+          files: ${{ inputs.files }}
+          reporter: ${{ inputs.reporter }}
+          filter_mode: ${{ inputs.filter-mode }}
+          fail_level: ${{ inputs.fail-level }}
+          min_alert_level: ${{ inputs.min-alert-level }}
+
+  report:
+    if: inputs.mode == 'report'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Vale
+        env:
+          VALE_VERSION: ${{ inputs.vale-version }}
+          VALE_SHA256: ${{ inputs.vale-sha256 }}
+        run: |
+          set -euo pipefail
+          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${archive}"
+          echo "${VALE_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/vale"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale"
+          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+
+      - name: Count alerts per rule
+        working-directory: ${{ inputs.workdir }}
+        env:
+          FILES: ${{ inputs.files }}
+        run: |
+          set -euo pipefail
+          vale sync --plain-progress
+          if [ "$FILES" = "all" ]; then targets=(.); else read -ra targets <<< "$FILES"; fi
+          vale ls-config > "$RUNNER_TEMP/config.json"
+          # Vale exits 1 when it finds an error-level alert; the report reads the JSON.
+          vale --output=JSON --minAlertLevel=suggestion "${targets[@]}" > "$RUNNER_TEMP/alerts.json" || true
+          python3 - "$RUNNER_TEMP/config.json" "$RUNNER_TEMP/alerts.json" <<'PY'
+          import collections, json, os, pathlib, sys
+          config = json.load(open(sys.argv[1], encoding="utf-8"))
+          try:
+              alerts = json.load(open(sys.argv[2], encoding="utf-8"))
+          except json.JSONDecodeError:
+              print("::error::Vale did not return JSON; run it locally to see why.")
+              sys.exit(2)
+          roots = [pathlib.Path(p) for p in config.get("Paths") or []]
+          styles = set(config.get("GBaseStyles") or [])
+          for section in (config.get("SBaseStyles") or {}).values():
+              styles.update(section)
+          styles.discard("Vale")
+          rules = sorted({
+              f"{style}.{path.stem}"
+              for root in roots
+              for style in styles
+              for path in (root / style).glob("*.yml")
+          })
+          counts = collections.Counter()
+          levels = {}
+          files = collections.defaultdict(set)
+          for name, found in alerts.items():
+              for a in found:
+                  counts[a["Check"]] += 1
+                  levels[a["Check"]] = a["Severity"]
+                  files[a["Check"]].add(name)
+          lines = ["## Prose report", "", f"Styles: {', '.join(sorted(styles)) or 'none'}. Files with alerts: {len(alerts)}.", "",
+                   "| Rule | Level | Alerts | Files |", "| --- | --- | ---: | ---: |"]
+          for rule, n in counts.most_common():
+              lines.append(f"| {rule} | {levels[rule]} | {n} | {len(files[rule])} |")
+          clean = [rule for rule in rules if counts[rule] == 0]
+          lines += ["", "Rules with no alerts, ready to set to `error` in .vale.ini:", ""]
+          lines += [f"- {rule}" for rule in clean] or ["- none"]
+          text = "\n".join(lines) + "\n"
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(text)
+          PY

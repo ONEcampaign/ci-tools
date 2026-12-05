@@ -1,0 +1,12 @@
+allowance
+allowances
+donor
+donors
+edition
+editions
+figures
+quota
+quotas
+series
+statvar
+statvars

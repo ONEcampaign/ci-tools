@@ -1,0 +1,12 @@
+extends: existence
+message: "Remove the emoji '%s'."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#coreemoji
+level: warning
+nonword: true
+# Pictographs, symbols and dingbats. The check and cross marks (U+2713 to U+2718)
+# and arrows stay allowed, since tables and steps use them as symbols.
+tokens:
+  - '[\x{1F000}-\x{1FAFF}]'
+  - '[\x{2600}-\x{26FF}]'
+  - '[\x{2700}-\x{2712}\x{2719}-\x{27BF}]'
+  - '[\x{2B50}-\x{2B55}]'

@@ -1,0 +1,48 @@
+# The copy TSXCopy.yml reads in a .tsx file, plus the file's comments, which are
+# parsed as Markdown.
+engine: tree-sitter
+scopes:
+  - expr: (comment) @comment
+    type: md
+  - name: jsx
+    expr: (jsx_text) @prose
+  - name: jsx
+    expr: |
+      (jsx_attribute
+        (property_identifier) @_name
+        (string (string_fragment) @prose)
+        (#match? @_name "^(alt|title|aria-label|aria-description|placeholder|label|description|summary)$"))
+  - name: metadata
+    expr: |
+      (pair
+        key: (property_identifier) @_key
+        value: (string (string_fragment) @prose)
+        (#match? @_key "^(title|description|absolute|default|template)$"))
+  - name: string
+    expr: |
+      (pair
+        key: (property_identifier) @_key
+        value: (string (string_fragment) @prose)
+        (#not-match? @_key "^(title|description|absolute|default|template)$")
+        (#match? @prose "^[A-Z][A-Za-z’']* [^ ]+ [^ ]+"))
+  - name: string
+    expr: |
+      (ternary_expression
+        [consequence: (string (string_fragment) @prose)
+         alternative: (string (string_fragment) @prose)]
+        (#match? @prose "^[A-Z][A-Za-z’']* [^ ]+ [^ ]+"))
+  - name: string
+    expr: |
+      (binary_expression
+        right: (string (string_fragment) @prose)
+        (#match? @prose "^[A-Z][A-Za-z’']* [^ ]+ [^ ]+"))
+  - name: string
+    expr: |
+      (variable_declarator
+        value: (string (string_fragment) @prose)
+        (#match? @prose "^[A-Z][A-Za-z’']* [^ ]+ [^ ]+"))
+  - name: string
+    expr: |
+      (array
+        (string (string_fragment) @prose)
+        (#match? @prose "^[A-Z][A-Za-z’']* [^ ]+ [^ ]+"))

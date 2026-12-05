@@ -1,0 +1,61 @@
+# Publishes the Prose package when a tag `prose-vX.Y.Z` is pushed: it checks the
+# rules, builds dist/Prose.zip, and attaches the archive to a release whose notes
+# give the digest and the Packages line to copy.
+name: Release
+
+on:
+  push:
+    tags: ["prose-v*"]
+
+permissions:
+  contents: read
+
+env:
+  VALE_VERSION: "3.29.0"
+  VALE_SHA256: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Vale
+        run: |
+          set -euo pipefail
+          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${archive}"
+          echo "${VALE_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/vale"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale"
+          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+
+      - name: Check the rules
+        run: |
+          python3 scripts/build_terms.py --check
+          python3 scripts/check_fixtures.py
+          python3 scripts/check_package.py
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          digest="$(python3 scripts/package.py)"
+          url="https://github.com/${REPO}/releases/download/${TAG}/Prose.zip"
+          {
+            echo "Pin this release in \`.vale.ini\`:"
+            echo
+            echo '```ini'
+            echo "Packages = ${url}#sha256:${digest}"
+            echo '```'
+            echo
+            echo "SHA-256: \`${digest}\`. Vale ${VALE_VERSION} or later checks the digest."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/Prose.zip --repo "$REPO" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

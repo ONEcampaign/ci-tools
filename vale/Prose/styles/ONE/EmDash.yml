@@ -1,0 +1,7 @@
+extends: occurrence
+message: "Use at most one pair of em dashes in a paragraph; turn the others into a full stop, a comma or brackets."
+link: https://github.com/ONEcampaign/ci-tools/blob/main/docs/rules.md#oneemdash
+level: warning
+scope: paragraph
+max: 2
+token: '\x{2014}'

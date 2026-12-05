@@ -1,0 +1,23 @@
+extends: substitution
+message: "Use '%s' in place of '%s'. docs/style-guide.md lists the DFO's terms."
+link: https://github.com/DevelopmentFinanceObservatory/docs/blob/dev/docs/style-guide.md#terms
+level: warning
+ignorecase: true
+# Terms in the DFO vocabulary, such as API and DFO, would otherwise exempt a match.
+vocab: false
+# One word per concept. A quoted UI string or SDK message that uses one of these
+# words keeps it inside a `<!-- vale DFO.Terms = NO -->` comment pair. "Figure"
+# in the singular stays allowed for a chart or image.
+exceptions:
+  - DAC donor code
+swap:
+  figures: numbers|data
+  series: indicator|indicators
+  donor: provider
+  donors: providers
+  quota: limit
+  quotas: limits
+  allowance: limit
+  allowances: limits
+  editions?: version|release
+  statvars?: indicator|indicators
