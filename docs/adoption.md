@@ -112,7 +112,7 @@ vale .
 
 Local runs show suggestions too, since `.vale.ini` sets `MinAlertLevel = suggestion`. Pull requests show warnings and errors only.
 
-The pre-commit hook runs the same check on staged files. `verbose: true` prints warnings and suggestions even when the commit goes through. Only an `error` stops it:
+The pre-commit hook runs the same check on staged files. `verbose: true` prints warnings and suggestions even when the commit goes through. Only an `error` stops it. The hook builds Vale from source, and a source build cannot tell which release to fetch grammars from, so the sync entry names it in `VALE_GRAMMARS_URL`:
 
 ```yaml
 - repo: https://github.com/vale-cli/vale
@@ -121,7 +121,7 @@ The pre-commit hook runs the same check on staged files. `verbose: true` prints 
     - id: vale
       alias: vale-sync
       name: vale sync
-      entry: vale sync
+      entry: env VALE_GRAMMARS_URL=https://github.com/vale-cli/vale/releases/download/v3.29.0 vale sync
       pass_filenames: false
       always_run: true
     - id: vale
