@@ -39,6 +39,7 @@ jobs:
           python3 scripts/build_terms.py --check
           python3 scripts/check_fixtures.py
           python3 scripts/check_package.py
+          python3 scripts/check_hook.py
 
       - name: Publish the release
         env:

@@ -4,3 +4,5 @@ __pycache__/
 # Written by `vale sync` into the StylesPath.
 vale/Prose/styles/config/grammars/
 vale/Prose/styles/.vale-config/
+/build/
+*.egg-info/

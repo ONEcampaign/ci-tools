@@ -5,9 +5,10 @@ Shared CI for the repositories of ONE and the Development Finance Observatory. I
 - `vale/Prose/` is the Vale package, released as `Prose.zip` with a SHA-256 digest. It has three styles: `Core` for both organisations, `DFO` and `ONE`.
 - `.github/workflows/prose.yml` is a reusable workflow that comments on the lines a pull request adds, or reports alert counts for a whole repository.
 - `.github/workflows/pr-text.yml` is a reusable workflow that checks a pull request title against Conventional Commits and lints its body.
+- `hook/prose_vale.py` (`prose-vale`) runs the same check before code reaches GitHub: as a pre-commit hook (`.pre-commit-hooks.yaml`), from husky or lint-staged, and as a Claude Code hook after each edit.
 - `terms/one-house-terms.json` lists ONE's house terms for these rules and for the prose check in the data.one.org CMS.
 
-[docs/adoption.md](docs/adoption.md) shows how to add the checks to a repository. [docs/rules.md](docs/rules.md) lists every rule with its level, its source and the alerts it raised on the pilot repositories. [docs/tsx-spike.md](docs/tsx-spike.md) compares two ways to lint website copy.
+[docs/adoption.md](docs/adoption.md) shows how to add the checks to a repository, and [docs/local.md](docs/local.md) how to run them on commits and in Claude Code. [docs/rules.md](docs/rules.md) lists every rule with its level, its source and the alerts it raised on the pilot repositories. [docs/tsx-spike.md](docs/tsx-spike.md) compares two ways to lint website copy.
 
 ## Changing a rule
 
@@ -27,7 +28,7 @@ python3 scripts/check_fixtures.py
 python3 scripts/check_package.py
 ```
 
-CI runs these three, plus actionlint and Vale on this repository's docs. A change that adds a rule records it in `docs/rules.md`, with the alerts it raises on the pilot repositories.
+`python3 scripts/check_hook.py` checks `prose-vale` against a scratch repository. CI runs these four, plus actionlint and Vale on this repository's docs. A change that adds a rule records it in `docs/rules.md`, with the alerts it raises on the pilot repositories.
 
 ## Releasing
 

@@ -1,0 +1,18 @@
+[project]
+name = "prose-vale"
+version = "0.2.0"
+description = "Run Vale, with a repository's .vale.ini, on the lines a change adds."
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+prose-vale = "prose_vale:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = { "" = "hook" }
+py-modules = ["prose_vale"]

@@ -100,36 +100,7 @@ From then on, a pull request that adds a line breaking that rule fails. Fix old 
 
 ## 5. Check before you push
 
-Install Vale 3.29.0 or later (`brew install vale`), then from the repository root:
-
-```bash
-vale sync
-```
-
-```bash
-vale .
-```
-
-Local runs show suggestions too, since `.vale.ini` sets `MinAlertLevel = suggestion`. Pull requests show warnings and errors only.
-
-The pre-commit hook runs the same check on staged files. `verbose: true` prints warnings and suggestions even when the commit goes through. Only an `error` stops it. The hook builds Vale from source, and a source build cannot tell which release to fetch grammars from, so the sync entry names it in `VALE_GRAMMARS_URL`:
-
-```yaml
-- repo: https://github.com/vale-cli/vale
-  rev: v3.29.0
-  hooks:
-    - id: vale
-      alias: vale-sync
-      name: vale sync
-      entry: env VALE_GRAMMARS_URL=https://github.com/vale-cli/vale/releases/download/v3.29.0 vale sync
-      pass_filenames: false
-      always_run: true
-    - id: vale
-      types_or: [markdown, python, tsx]
-      verbose: true
-```
-
-Editors read the same `.vale.ini`: the Vale extension for VS Code and the Vale language server for other editors show alerts as you type.
+[local.md](local.md) adds the same check to commits, through pre-commit, husky or lint-staged, and to Claude Code, through a hook that hands Claude the alerts on the lines it edits. Both run the Vale version the workflow runs, on the lines a change adds.
 
 To keep quoted text as written, such as a UI message, turn a rule off around it in Markdown:
 
@@ -142,7 +113,7 @@ Studio says "The table holds no rows".
 
 ## 6. Update
 
-A new release of the package changes the URL and the digest in `Packages`. A new commit of the workflows changes the two `uses:` lines. Dependabot updates neither, since the digest is not a version it reads. Keep the Vale version the same in the workflow input `vale-version`, any CI job that installs Vale, and the pre-commit `rev`. The workflow refuses a version older than 3.29.0, which would install a package without checking its digest.
+A new release of the package changes the URL and the digest in `Packages`. A new commit of `ci-tools` changes the two `uses:` lines, the pre-commit `rev` and the commit in `.claude/settings.json`. Dependabot updates none of them, since the digest is not a version it reads. `prose-vale` pins the Vale version the workflows default to. Keep any other CI job that installs Vale on the same version. The workflow refuses a version older than 3.29.0, which would install a package without checking its digest.
 
 ## Requiring the check
 

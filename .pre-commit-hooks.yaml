@@ -1,0 +1,11 @@
+# The prose check for pre-commit. It runs Vale with the calling repository's
+# .vale.ini on the lines a commit adds: errors fail the commit and warnings print.
+# docs/local.md shows the configuration.
+- id: prose
+  name: prose (Vale)
+  description: Run Vale on the lines a commit adds, with the repository's .vale.ini.
+  entry: prose-vale check
+  language: python
+  types: [text]
+  require_serial: true
+  verbose: true
