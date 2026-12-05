@@ -5,7 +5,7 @@ Shared CI for the repositories of ONE and the Development Finance Observatory. I
 - `vale/Prose/` is the Vale package, released as `Prose.zip` with a SHA-256 digest. It has three styles: `Core` for both organisations, `DFO` and `ONE`.
 - `.github/workflows/prose.yml` is a reusable workflow that comments on the lines a pull request adds, or reports alert counts for a whole repository.
 - `.github/workflows/pr-text.yml` is a reusable workflow that checks a pull request title against Conventional Commits and lints its body.
-- `hook/prose_vale.py` (`prose-vale`) runs the same check before code reaches GitHub: as a pre-commit hook (`.pre-commit-hooks.yaml`), from husky or lint-staged, and as a Claude Code hook after each edit.
+- `hook/prose_vale.py` (`prose-vale`) runs the same check before code reaches GitHub: as a pre-commit hook (`.pre-commit-hooks.yaml`), from husky or lint-staged, and as a pair of Claude Code hooks around each edit.
 - `terms/one-house-terms.json` lists ONE's house terms for these rules and for the prose check in the data.one.org CMS.
 
 [docs/adoption.md](docs/adoption.md) shows how to add the checks to a repository, and [docs/local.md](docs/local.md) how to run them on commits and in Claude Code. [docs/rules.md](docs/rules.md) lists every rule with its level, its source and the alerts it raised on the pilot repositories. [docs/tsx-spike.md](docs/tsx-spike.md) compares two ways to lint website copy.
@@ -32,4 +32,4 @@ python3 scripts/check_package.py
 
 ## Releasing
 
-Push a tag `prose-vX.Y.Z` on `main`. The release workflow checks the rules, builds `Prose.zip` (the same bytes for the same tree) and publishes a release whose notes give the `Packages` line with the digest.
+Set `version` in `pyproject.toml`, merge to `main`, and push a tag `prose-vX.Y.Z` at that version on a commit of `main`. The release workflow refuses any other tag. It checks the rules and the hook, builds `Prose.zip` (the same bytes for the same tree), and publishes it with `prose-manifest.json`, which lists the package digest and the commit every pin should name. `prose-vale pin` reads the manifest ([docs/adoption.md](docs/adoption.md#6-update)).

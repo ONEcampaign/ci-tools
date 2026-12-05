@@ -1,6 +1,9 @@
-# Publishes the Prose package when a tag `prose-vX.Y.Z` is pushed: it checks the
-# rules, builds dist/Prose.zip, and attaches the archive to a release whose notes
-# give the digest and the Packages line to copy.
+# Publishes a release when a tag `prose-vX.Y.Z` is pushed. It refuses a tag whose
+# version differs from pyproject.toml or whose commit is not on main, checks the
+# rules and the hook, builds dist/Prose.zip, and attaches the archive and
+# prose-manifest.json. The manifest names every pin a calling repository needs: the
+# package URL and digest, the workflow commit, the pre-commit rev and the uvx
+# source. `prose-vale pin` reads it to move all of them at once.
 name: Release
 
 on:
@@ -22,7 +25,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Check the tag against the package version and main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$TAG" != "prose-v${version}" ]; then
+            echo "::error::Tag ${TAG} does not match pyproject.toml version ${version}."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag ${TAG} points at ${GITHUB_SHA}, which is not on main."
+            exit 1
+          fi
 
       - name: Install Vale
         run: |
@@ -50,13 +70,41 @@ jobs:
           set -euo pipefail
           digest="$(python3 scripts/package.py)"
           url="https://github.com/${REPO}/releases/download/${TAG}/Prose.zip"
+          python3 - "$TAG" "$GITHUB_SHA" "$url" "$digest" "$REPO" > "$RUNNER_TEMP/prose-manifest.json" <<'PY'
+          import json, re, sys
+          tag, commit, url, digest, repo = sys.argv[1:]
+          workflow = open(".github/workflows/prose.yml", encoding="utf-8").read()
+          hook = open("hook/prose_vale.py", encoding="utf-8").read()
+          manifest = {
+              "tag": tag,
+              "version": tag.removeprefix("prose-v"),
+              "commit": commit,
+              "package": {"url": url, "sha256": digest},
+              "workflows": {
+                  name: f"{repo}/.github/workflows/{name}.yml@{commit}"
+                  for name in ("prose", "pr-text")
+              },
+              "pre-commit": {"repo": f"https://github.com/{repo}", "rev": commit},
+              "uvx": f"git+https://github.com/{repo}@{commit}",
+              "vale": re.search(r'VALE_VERSION = "([^"]+)"', hook).group(1),
+              "reviewdog": re.search(r'REVIEWDOG_VERSION: "([^"]+)"', workflow).group(1),
+          }
+          print(json.dumps(manifest, indent=2))
+          PY
+          cp "$RUNNER_TEMP/prose-manifest.json" dist/prose-manifest.json
           {
-            echo "Pin this release in \`.vale.ini\`:"
+            echo "Move a repository's pins to this release, from its root:"
+            echo
+            echo '```bash'
+            echo "uvx --from git+https://github.com/${REPO}@${GITHUB_SHA} prose-vale pin ${TAG}"
+            echo '```'
+            echo
+            echo "Or pin the package in \`.vale.ini\` by hand:"
             echo
             echo '```ini'
             echo "Packages = ${url}#sha256:${digest}"
             echo '```'
             echo
-            echo "SHA-256: \`${digest}\`. Vale ${VALE_VERSION} or later checks the digest."
+            echo "Commit: \`${GITHUB_SHA}\`. \`prose-manifest.json\` lists every pin."
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" dist/Prose.zip --repo "$REPO" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/Prose.zip dist/prose-manifest.json --repo "$REPO" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

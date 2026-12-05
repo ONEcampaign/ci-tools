@@ -1,8 +1,9 @@
 # Checks a pull request's title and body. The title must be a Conventional Commit
-# subject; the body runs through Vale with the caller's .vale.ini, under the section
-# that matches `pr-body.md`. Call it from a workflow triggered by `pull_request` with
-# types opened, edited, synchronize and reopened, so an edited title or body is
-# checked again.
+# subject. The body runs through Vale under the section of the base branch's
+# .vale.ini that matches `pr-body.md`, with the styles the base tracks, so a pull
+# request cannot loosen the rules for its own body. Call it from a workflow
+# triggered by `pull_request` with types opened, edited, synchronize and reopened,
+# so an edited title or body is checked again.
 name: PR text
 
 on:
@@ -21,13 +22,13 @@ on:
         type: boolean
         default: false
       vale-version:
-        description: Vale CLI version.
+        description: The Vale version hook/prose_vale.py pins at this commit; any other value fails.
         type: string
         default: "3.29.0"
-      vale-sha256:
-        description: SHA-256 of the Linux 64-bit Vale archive for vale-version.
+      workdir:
+        description: Directory holding the .vale.ini, relative to the repository root.
         type: string
-        default: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
+        default: "."
       fail-level:
         description: Lowest Vale alert level in the body that fails the job (error, warning, suggestion or none).
         type: string
@@ -76,60 +77,43 @@ jobs:
   body:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          path: repo
           persist-credentials: false
 
-      - name: Install Vale
-        env:
-          VALE_VERSION: ${{ inputs.vale-version }}
-          VALE_SHA256: ${{ inputs.vale-sha256 }}
-        run: |
-          set -euo pipefail
-          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${archive}"
-          echo "${VALE_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/vale"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale"
-          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+      - name: Check out ci-tools at this workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ci-tools
+          persist-credentials: false
 
       - name: Lint the body
+        working-directory: repo
         env:
           BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          WORKDIR: ${{ inputs.workdir }}
+          VALE_VERSION: ${{ inputs.vale-version }}
           FAIL_LEVEL: ${{ inputs.fail-level }}
           MIN_LEVEL: ${{ inputs.min-alert-level }}
         run: |
           set -euo pipefail
+          if [ "$VALE_VERSION" != "3.29.0" ]; then
+            echo "::error::This ci-tools commit runs Vale 3.29.0, not ${VALE_VERSION}."
+            exit 1
+          fi
           if [ -z "${BODY}" ]; then
             echo "::warning title=PR body::The pull request has no description."
             exit 0
           fi
-          printf '%s\n' "$BODY" > pr-body.md
-          vale sync --plain-progress > /dev/null
-          vale --output=JSON --minAlertLevel="$MIN_LEVEL" pr-body.md > "$RUNNER_TEMP/alerts.json" || true
-          python3 - "$RUNNER_TEMP/alerts.json" "$FAIL_LEVEL" <<'PY'
-          import json, os, sys
-          path, fail_level = sys.argv[1], sys.argv[2]
-          try:
-              data = json.load(open(path, encoding="utf-8"))
-          except json.JSONDecodeError:
-              print("::error::Vale did not return JSON; check the caller's .vale.ini.")
-              sys.exit(2)
-          alerts = data.get("pr-body.md", [])
-          order = {"suggestion": 1, "warning": 2, "error": 3}
-          threshold = order.get(fail_level, 99)
-          kind = {"suggestion": "notice", "warning": "warning", "error": "error"}
-          lines = ["### PR body", ""]
-          failed = False
-          for a in alerts:
-              sev = a["Severity"]
-              failed |= order.get(sev, 0) >= threshold
-              print(f"::{kind.get(sev, 'notice')} title={a['Check']}::Body line {a['Line']}: {a['Message']}")
-              lines.append(f"- line {a['Line']}, {sev}, `{a['Check']}`: {a['Message']}")
-          if not alerts:
-              lines.append("No alerts.")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("\n".join(lines) + "\n")
-          print(f"{len(alerts)} alerts in the PR body.")
-          sys.exit(1 if failed else 0)
-          PY
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/pr-body.md"
+          python3 "$GITHUB_WORKSPACE/ci-tools/hook/prose_vale.py" text \
+            --base "$BASE" --workdir "$WORKDIR" --as pr-body.md \
+            --min-alert-level "$MIN_LEVEL" --fail-level "$FAIL_LEVEL" \
+            "$RUNNER_TEMP/pr-body.md"

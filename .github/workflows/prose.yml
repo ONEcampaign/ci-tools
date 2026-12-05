@@ -1,16 +1,20 @@
-# Lints prose with Vale and the caller's .vale.ini.
+# Lints prose with Vale and the Prose package.
 #
-# mode: review (the default) runs vale-cli/vale-action on a pull request and posts
-# alerts on added lines only, so text a pull request does not touch never fails it.
-# The job fails when an added line raises an alert at fail-level or above.
+# mode: review (the default) runs on a pull request. hook/prose_vale.py, from this
+# workflow's own commit, lints the lines the pull request adds under the base
+# branch's .vale.ini and the styles it tracks, so a pull request cannot loosen the
+# rules it is checked by. A diagnostic counts when any line of its match is added.
+# The job fails when one reaches fail-level, whatever happens to the comments.
+# reviewdog then posts the findings on those lines, and the job summary lists them
+# all. Pull requests from forks get a read-only token, so reviewdog falls back to
+# annotations, which GitHub caps per step; the summary and the result are unchanged.
 #
-# mode: report lints every file the .vale.ini covers and writes the number of alerts
-# per rule to the job summary, with the rules that raise none. A rule with no alerts
-# is ready to promote to `error` in the .vale.ini. It never fails on alerts.
+# mode: report lints every file the branch's .vale.ini covers and writes the number
+# of alerts per rule to the job summary, with the rules that raise none. A rule with
+# no alerts is ready to promote to `error`. It never fails on alerts.
 #
 # The caller grants the permissions: `contents: read`, and for review mode
-# `pull-requests: write` and `checks: write`. Pull requests from forks get a
-# read-only token and fall back to annotations.
+# `pull-requests: write` and `checks: write`.
 name: Prose
 
 on:
@@ -21,107 +25,161 @@ on:
         type: string
         default: review
       vale-version:
-        description: Vale CLI version, 3.29.0 or later so that package digests are checked.
+        description: The Vale version hook/prose_vale.py pins at this commit; any other value fails.
         type: string
         default: "3.29.0"
-      vale-sha256:
-        description: SHA-256 of the Linux 64-bit Vale archive for vale-version (report mode).
-        type: string
-        default: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
-      reviewdog-version:
-        description: reviewdog version for vale-action.
-        type: string
-        default: "0.21.0"
       workdir:
         description: Directory holding the .vale.ini, relative to the repository root.
         type: string
         default: "."
       files:
-        description: What Vale lints, relative to workdir; "all" means everything the .vale.ini covers.
+        description: What report mode lints, relative to workdir; "all" means everything the .vale.ini covers.
         type: string
         default: all
       fail-level:
-        description: Lowest alert level on an added line that fails the job (error, warning, any or none).
+        description: Lowest alert level on an added line that fails the job (error, warning, suggestion or none).
         type: string
         default: error
       min-alert-level:
-        description: Lowest alert level posted on the pull request.
+        description: Lowest alert level reported on the pull request (error, warning or suggestion).
         type: string
         default: warning
-      filter-mode:
-        description: reviewdog filter (added, diff_context, file or nofilter).
-        type: string
-        default: added
       reporter:
-        description: reviewdog reporter (github-pr-review posts review comments with suggested fixes).
+        description: reviewdog reporter (github-pr-review posts review comments).
         type: string
         default: github-pr-review
+
+env:
+  REVIEWDOG_VERSION: "0.21.3"
+  REVIEWDOG_SHA256: 7029c2faf54e1237454cae8f1adf876c965b3d13d054f1a392206459091af4a1
 
 jobs:
   review:
     if: inputs.mode == 'review'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-      checks: write
     steps:
-      - name: Require Vale 3.29.0 or later
+      - name: Check the event and inputs
         env:
+          EVENT: ${{ github.event_name }}
           VALE_VERSION: ${{ inputs.vale-version }}
         run: |
           set -euo pipefail
-          lowest="$(printf '%s\n%s\n' "3.29.0" "$VALE_VERSION" | sort -V | head -n1)"
-          if [ "$lowest" != "3.29.0" ]; then
-            echo "::error::vale-version ${VALE_VERSION} ignores package digests; use 3.29.0 or later."
+          case "$EVENT" in
+            pull_request|pull_request_target) ;;
+            *) echo "::error::Review mode runs on pull_request events, not ${EVENT}."; exit 1 ;;
+          esac
+          if [ "$VALE_VERSION" != "3.29.0" ]; then
+            echo "::error::This ci-tools commit runs Vale 3.29.0, not ${VALE_VERSION}."
             exit 1
           fi
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          path: repo
           persist-credentials: false
 
-      - uses: vale-cli/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff # v3.0.0
+      - name: Check out ci-tools at this workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: ${{ inputs.vale-version }}
-          reviewdog_version: ${{ inputs.reviewdog-version }}
-          workdir: ${{ inputs.workdir }}
-          files: ${{ inputs.files }}
-          reporter: ${{ inputs.reporter }}
-          filter_mode: ${{ inputs.filter-mode }}
-          fail_level: ${{ inputs.fail-level }}
-          min_alert_level: ${{ inputs.min-alert-level }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ci-tools
+          persist-credentials: false
+
+      - name: Lint the lines this pull request adds
+        id: prose
+        working-directory: repo
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          WORKDIR: ${{ inputs.workdir }}
+          MIN_LEVEL: ${{ inputs.min-alert-level }}
+          FAIL_LEVEL: ${{ inputs.fail-level }}
+        run: |
+          set +e
+          python3 "$GITHUB_WORKSPACE/ci-tools/hook/prose_vale.py" pr \
+            --base "$BASE" --head "$HEAD" --workdir "$WORKDIR" \
+            --min-alert-level "$MIN_LEVEL" --fail-level "$FAIL_LEVEL" \
+            --rdjson "$RUNNER_TEMP/prose.rdjsonl"
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Install reviewdog
+        if: steps.prose.outputs.status == '0' || steps.prose.outputs.status == '1'
+        run: |
+          set -euo pipefail
+          archive="reviewdog_${REVIEWDOG_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/reviewdog/reviewdog/releases/download/v${REVIEWDOG_VERSION}/${archive}"
+          echo "${REVIEWDOG_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/reviewdog"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/reviewdog" reviewdog
+          echo "$RUNNER_TEMP/reviewdog" >> "$GITHUB_PATH"
+
+      # Posting is best effort: the result comes from the lint step, so a refused
+      # comment or an annotation cap cannot pass or fail the job.
+      - name: Comment on the lines
+        if: steps.prose.outputs.status == '0' || steps.prose.outputs.status == '1'
+        continue-on-error: true
+        working-directory: repo
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ github.token }}
+          REPORTER: ${{ inputs.reporter }}
+        run: |
+          set -euo pipefail
+          reviewdog -f=rdjsonl -name=vale -reporter="$REPORTER" \
+            -filter-mode=nofilter -fail-level=none < "$RUNNER_TEMP/prose.rdjsonl"
+
+      - name: Fail on findings at fail-level
+        env:
+          STATUS: ${{ steps.prose.outputs.status }}
+        run: |
+          case "$STATUS" in
+            0) echo "No findings at fail-level on added lines." ;;
+            1) echo "::error::Vale found problems at fail-level on added lines. The job summary lists them."; exit 1 ;;
+            *) echo "::error::prose-vale could not run (exit ${STATUS:-none}). The lint step's log says why."; exit 1 ;;
+          esac
 
   report:
     if: inputs.mode == 'report'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: repo
           persist-credentials: false
 
-      - name: Install Vale
+      - name: Check out ci-tools at this workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: ci-tools
+          persist-credentials: false
+
+      - name: Install the pinned Vale and sync the styles
+        working-directory: repo/${{ inputs.workdir }}
         env:
           VALE_VERSION: ${{ inputs.vale-version }}
-          VALE_SHA256: ${{ inputs.vale-sha256 }}
         run: |
           set -euo pipefail
-          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${archive}"
-          echo "${VALE_SHA256}  $RUNNER_TEMP/${archive}" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/vale"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/vale"
-          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+          if [ "$VALE_VERSION" != "3.29.0" ]; then
+            echo "::error::This ci-tools commit runs Vale 3.29.0, not ${VALE_VERSION}."
+            exit 1
+          fi
+          # The inner shell expands $(command -v vale) with the pinned Vale on PATH.
+          # shellcheck disable=SC2016
+          python3 "$GITHUB_WORKSPACE/ci-tools/hook/prose_vale.py" run \
+            sh -c 'dirname "$(command -v vale)"' >> "$GITHUB_PATH"
 
       - name: Count alerts per rule
-        working-directory: ${{ inputs.workdir }}
+        working-directory: repo/${{ inputs.workdir }}
         env:
           FILES: ${{ inputs.files }}
         run: |
           set -euo pipefail
-          vale sync --plain-progress
           if [ "$FILES" = "all" ]; then targets=(.); else read -ra targets <<< "$FILES"; fi
           vale ls-config > "$RUNNER_TEMP/config.json"
           # Vale exits 1 when it finds an error-level alert; the report reads the JSON.

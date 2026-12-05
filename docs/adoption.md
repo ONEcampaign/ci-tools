@@ -11,7 +11,7 @@ A DFO repository with Markdown docs, Python and a Next.js front end:
 ```ini
 StylesPath = .vale/styles
 MinAlertLevel = suggestion
-Packages = https://github.com/ONEcampaign/ci-tools/releases/download/prose-v0.1.0/Prose.zip#sha256:<digest>
+Packages = https://github.com/ONEcampaign/ci-tools/releases/download/prose-vX.Y.Z/Prose.zip#sha256:<digest>
 Vocab = ProseDFO, Local
 Grammars = python, tsx
 
@@ -83,7 +83,16 @@ jobs:
 
 Pin both lines to the same commit of `ci-tools`. The caller grants `pull-requests: write` and `checks: write`, since a reusable workflow cannot raise them. `edited` re-checks a pull request after its title or body changes. Running the workflow by hand (`workflow_dispatch`) runs the report.
 
-`pr-text` checks the title against Conventional Commits (`type(scope): lower-case summary`, at most 72 characters, no full stop) and runs Vale on the body under the `[pr-body.md]` section. Inputs change the allowed types (`types`), the length (`max-length`) and whether a scope is required (`require-scope`).
+A pull request is checked against the base branch's `.vale.ini` and the vocabularies it tracks, so a pull request that loosens a rule is still judged by the rule it loosens. The job summary says when a pull request changes the rules. One result follows: the pull request that adds `.vale.ini` passes, and its summary says the base branch has no rules, and a rule change first applies to the pull requests opened after it merges.
+
+The caller workflow itself runs from the pull request's branch, so a pull request could still edit it. Put `.github/workflows/` and `.vale.ini` under a code owner and require code-owner review on the default branch:
+
+```text
+/.github/workflows/ @org/maintainers
+/.vale.ini          @org/maintainers
+```
+
+`pr-text` checks the title against Conventional Commits (`type(scope): lower-case summary`, at most 72 characters, no full stop) and runs Vale on the body under the base branch's `[pr-body.md]` section. A `.vale.ini` outside the repository root needs `workdir` on both jobs. Inputs change the allowed types (`types`), the length (`max-length`) and whether a scope is required (`require-scope`).
 
 ## 4. Promote rules to `error`
 
@@ -113,7 +122,15 @@ Studio says "The table holds no rows".
 
 ## 6. Update
 
-A new release of the package changes the URL and the digest in `Packages`. A new commit of `ci-tools` changes the two `uses:` lines, the pre-commit `rev` and the commit in `.claude/settings.json`. Dependabot updates none of them, since the digest is not a version it reads. `prose-vale` pins the Vale version the workflows default to. Keep any other CI job that installs Vale on the same version. The workflow refuses a version older than 3.29.0, which would install a package without checking its digest.
+Every release publishes `prose-manifest.json`, which names the package URL and digest, the commit the workflows, the pre-commit hook and `uvx` pin to, and the Vale version. From the repository root:
+
+```bash
+uvx --from git+https://github.com/ONEcampaign/ci-tools@prose-vX.Y.Z prose-vale pin prose-vX.Y.Z
+```
+
+The command moves the `Packages` line in every tracked `.vale.ini`, the `uses:` lines in `.github/workflows/`, the pre-commit `rev` and the commit in `.claude/settings.json`, `.husky/pre-commit` and lint-staged configuration, and lists each file it changed. `--manifest path` reads a downloaded manifest. Dependabot updates none of these pins, since the digest is not a version it reads.
+
+The release workflow publishes only a tag `prose-vX.Y.Z` whose version matches `pyproject.toml` and whose commit is on `main`. `prose-vale` pins the Vale version, and the workflows refuse a `vale-version` input that differs from it. Keep any other CI job that installs Vale on the same version.
 
 ## Requiring the check
 
@@ -127,4 +144,4 @@ A repository can also require `prose / review` in its own ruleset. Require it on
 
 ## Forks and drafts
 
-A pull request from a fork gets a read-only token, so the workflow cannot post review comments, and alerts appear as annotations on the run. The workflow runs on draft pull requests unless the caller skips them with `if: github.event.pull_request.draft != true`.
+A pull request from a fork gets a read-only token, so the workflow cannot post review comments, and alerts appear as annotations on the run. GitHub shows at most 10 warnings and 10 errors as annotations per step. The job summary lists every alert, and the job fails on an `error` either way. The workflow runs on draft pull requests unless the caller skips them with `if: github.event.pull_request.draft != true`.

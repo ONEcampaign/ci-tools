@@ -1,0 +1,7 @@
+# actionlint 1.7.12 predates the job.workflow_repository and job.workflow_sha
+# contexts, which GitHub documents for reusable workflows that check out their own
+# source. The reusable workflows use them to run hook/prose_vale.py from their commit.
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined'
