@@ -1,6 +1,6 @@
 [project]
 name = "prose-vale"
-version = "0.3.1"
+version = "0.3.2"
 description = "Run Vale, with a repository's .vale.ini, on the lines a change adds."
 license = "MIT"
 requires-python = ">=3.9"

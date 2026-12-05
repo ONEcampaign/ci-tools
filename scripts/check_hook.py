@@ -453,7 +453,8 @@ def check_pin_and_versions(scratch: Path) -> None:
         and old not in texts
         and "prose-v0.1.0" not in texts
         and texts.count(new) == 3
-        and f"prose-v9.9.9/Prose.zip#sha256:{'b' * 64}" in texts,
+        and f"prose-v9.9.9/Prose.zip#sha256:{'b' * 64}" in texts
+        and "left alone" not in result.stdout,
         result,
     )
 

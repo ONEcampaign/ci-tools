@@ -988,7 +988,7 @@ def pin(args: argparse.Namespace) -> int:
             after = add_claude_pre(after)
         for found in PINNED.finditer(after):
             if values["commit"] not in found.group(0) and (
-                values["package"] not in found.group(0)
+                found.group(0) not in values["package"]
             ):
                 number = after.count("\n", 0, found.end()) + 1
                 print(
