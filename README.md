@@ -28,8 +28,8 @@ python3 scripts/check_fixtures.py
 python3 scripts/check_package.py
 ```
 
-`python3 scripts/check_hook.py` checks `prose-vale` against a scratch repository. CI runs these four, plus actionlint and Vale on this repository's docs. A change that adds a rule records it in `docs/rules.md`, with the alerts it raises on the pilot repositories.
+Open pull requests against `dev`. [CONTRIBUTING.md](CONTRIBUTING.md) has the branch and commit conventions. `python3 scripts/check_hook.py` checks `prose-vale` against a scratch repository. CI runs these four, plus actionlint and Vale on this repository's docs. A change that adds a rule records it in `docs/rules.md`, with the alerts it raises on the pilot repositories.
 
 ## Releasing
 
-Set `version` in `pyproject.toml`, merge to `main`, and push a tag `prose-vX.Y.Z` at that version on a commit of `main`. The release workflow refuses any other tag. It checks the rules and the hook, builds `Prose.zip` (the same bytes for the same tree), and publishes it with `prose-manifest.json`, which lists the package digest and the commit every pin should name. `prose-vale pin` reads the manifest ([docs/adoption.md](docs/adoption.md#6-update)).
+Releases merge `dev` into `main` through a release pull request, then tag the merge commit `prose-vX.Y.Z`. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps. The release workflow refuses a tag whose version differs from `pyproject.toml` or whose commit is not on `main`. It checks the rules and the hook, builds `Prose.zip` (the same bytes for the same tree), and publishes it with `prose-manifest.json`, which lists the package digest and the commit every pin should name. `prose-vale pin` reads the manifest ([docs/adoption.md](docs/adoption.md#6-update)).
